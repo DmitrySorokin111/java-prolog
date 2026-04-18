@@ -1,58 +1,35 @@
 package com.example;
 
-import org.jpl7.Query;
-import org.jpl7.Term;
+import org.jpl7.*;
 
+import java.lang.Integer;
 import java.sql.*;
+import java.util.List;
 import java.util.Map;
 
 public class PrologJavaIntegration {
 
-    // Путь к вашей базе данных
+    /**
+     * Путь к БД
+     */
     private static final String DB_URL = "jdbc:sqlite:students.db";
-    // Путь к вашему Prolog файлу
+    /**
+     * Путь к Prolog файлу
+     */
     private static final String PROLOG_FILE = "target/classes/rules.pl";
 
     public static void main(String[] args) {
-        // 1. Создаём и заполняем БД
         createDatabase();
-
-        // 2. Подключаем Prolog и загружаем файл
-        Query prologQuery = new Query("consult", new Term[]{new org.jpl7.Atom(PROLOG_FILE)});
-        if (!prologQuery.hasSolution()) {
-            System.err.println("Ошибка загрузки файла Prolog: " + PROLOG_FILE);
-            return;
-        }
-
-        // 3. Загружаем данные из БД
-        var students = loadStudentsFromDb();
-
-        // 4. Добавляем их в Prolog как факты student(name, score)
-        for (var student : students) {
-            String fact = String.format("student('%s', %d)", student.name, student.score);
-            // execute/1 используется для assertz
-            new Query("assertz", new Term[]{org.jpl7.Util.textToTerm(fact)}).hasSolution();
-        }
-
-        // 5. Получаем всех, кто сдал
-        System.out.println("Сдали экзамен:");
-        Query passedQuery = new Query("passed", new Term[]{new org.jpl7.Variable("X")});
-        while (passedQuery.hasMoreSolutions()) {
-            Map<String, Term> solution = passedQuery.nextSolution();
-            System.out.println(solution.get("X").toString());
-        }
-
+        consultRules();
+        loadStudentsToProlog();
+        printPassedStudents();
         System.out.println();
-
-        // 6. Получаем отличников
-        System.out.println("Отличники:");
-        Query excellentQuery = new Query("excellent", new Term[]{new org.jpl7.Variable("X")});
-        while (excellentQuery.hasMoreSolutions()) {
-            Map<String, Term> solution = excellentQuery.nextSolution();
-            System.out.println(solution.get("X").toString());
-        }
+        printExcellentStudents();
     }
 
+    /**
+     * Создание и заполнение БД
+     */
     private static void createDatabase() {
         try (Connection conn = DriverManager.getConnection(DB_URL);
              Statement stmt = conn.createStatement()) {
@@ -83,10 +60,30 @@ public class PrologJavaIntegration {
         }
     }
 
-    private static record Student(String name, int score) {}
+    /**
+     * Подключение Prolog и загрузка файла с правилами
+     */
+    private static void consultRules() {
+        Query prologQuery = new Query("consult", new Term[]{new Atom(PROLOG_FILE)});
+        if (!prologQuery.hasSolution()) {
+            System.err.println("Ошибка загрузки файла Prolog: " + PROLOG_FILE);
+            throw new IllegalStateException();
+        }
+    }
 
-    private static java.util.List<Student> loadStudentsFromDb() {
-        java.util.List<Student> students = new java.util.ArrayList<>();
+    /**
+     * Загрузка данных из БД и добавление их в Prolog
+     */
+    private static void loadStudentsToProlog() {
+        var students = loadStudentsFromDb();
+        for (var student : students) {
+            String fact = String.format("student('%s', %d)", student.name, student.score);
+            new Query("assertz", new Term[]{Util.textToTerm(fact)}).hasSolution();
+        }
+    }
+
+    private static List<Student> loadStudentsFromDb() {
+        List<Student> students = new java.util.ArrayList<>();
         String sql = "SELECT name, score FROM students";
 
         try (Connection conn = DriverManager.getConnection(DB_URL);
@@ -101,4 +98,30 @@ public class PrologJavaIntegration {
         }
         return students;
     }
+
+    /**
+     * Вывести на экран всех сдавших студентов
+     */
+    private static void printPassedStudents() {
+        System.out.println("Сдали экзамен:");
+        Query passedQuery = new Query("passed", new Term[]{new Variable("X")});
+        while (passedQuery.hasMoreSolutions()) {
+            Map<String, Term> solution = passedQuery.nextSolution();
+            System.out.println(solution.get("X").toString());
+        }
+    }
+
+    /**
+     * Вывести на экран всех студентов, сдавших на отлично
+     */
+    private static void printExcellentStudents() {
+        System.out.println("Отличники:");
+        Query excellentQuery = new Query("excellent", new Term[]{new org.jpl7.Variable("X")});
+        while (excellentQuery.hasMoreSolutions()) {
+            Map<String, Term> solution = excellentQuery.nextSolution();
+            System.out.println(solution.get("X").toString());
+        }
+    }
+
+    private static record Student(String name, int score) {}
 }
